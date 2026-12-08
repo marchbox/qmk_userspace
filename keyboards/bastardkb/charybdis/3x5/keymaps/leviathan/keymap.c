@@ -102,19 +102,12 @@ typedef struct {
 
 static const tap_hold_override_t tap_hold_overrides[] = {
     {LT(LAYER_RAT, RSQT), RSQT},
-    {LSFT_T(KC_PERC),     KC_PERC},
-    {LALT_T(KC_MINS),     KC_MINS},
-    {LCTL_T(KC_EQL),      KC_EQL},
-    {LGUI_T(KC_DQT),      KC_DQT},
-    {RGUI_T(KC_LPRN),     KC_LPRN},
-    {RCTL_T(KC_LCBR),     KC_LCBR},
-    {RALT_T(KC_LBRC),     KC_LBRC},
-    {RSFT_T(KC_LT),       KC_LT},
 };
 
 // clang-format on
 
-static const key_override_t *autoshift_override(uint16_t keycode);
+static const key_override_t *autoshift_override(uint16_t keycode, keyrecord_t *record);
+static void                  update_shift_override_layers(bool combo_event);
 
 static uint16_t autoshift_tap_keycode(uint16_t keycode) {
     for (uint8_t i = 0; i < ARRAY_SIZE(tap_hold_overrides); ++i) {
@@ -136,7 +129,7 @@ bool get_auto_shifted_key(uint16_t keycode, keyrecord_t *record) {
         return false;
     }
     uint16_t tap_keycode = autoshift_tap_keycode(keycode);
-    if (autoshift_override(tap_keycode)) {
+    if (autoshift_override(tap_keycode, record)) {
         return true;
     }
     if (IS_QK_MODS(tap_keycode)) {
@@ -147,7 +140,7 @@ bool get_auto_shifted_key(uint16_t keycode, keyrecord_t *record) {
 
 void autoshift_press_user(uint16_t keycode, bool shifted, keyrecord_t *record) {
     keycode                        = autoshift_tap_keycode(keycode);
-    const key_override_t *override = shifted ? autoshift_override(keycode) : NULL;
+    const key_override_t *override = shifted ? autoshift_override(keycode, record) : NULL;
     if (override) {
         del_weak_mods(MOD_MASK_SHIFT);
         register_code16(override->replacement);
@@ -161,11 +154,13 @@ void autoshift_press_user(uint16_t keycode, bool shifted, keyrecord_t *record) {
 
 void autoshift_release_user(uint16_t keycode, bool shifted, keyrecord_t *record) {
     keycode                        = autoshift_tap_keycode(keycode);
-    const key_override_t *override = shifted ? autoshift_override(keycode) : NULL;
+    const key_override_t *override = shifted ? autoshift_override(keycode, record) : NULL;
     unregister_code16(override ? override->replacement : keycode);
 }
 
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
+    update_shift_override_layers(IS_COMBOEVENT(record->event));
+
     if (keycode == NO_CHEESE) {
         if (record->event.pressed) {
             tap_code16(LCTL(LGUI(KC_Q)));
@@ -189,7 +184,7 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
                 return true;
             }
             manual_taps[i]                 = true;
-            const key_override_t *override = autoshift_override(tap_hold_overrides[i].tap_keycode);
+            const key_override_t *override = autoshift_override(tap_hold_overrides[i].tap_keycode, record);
             if (override && ((get_mods() | get_oneshot_mods()) & MOD_MASK_SHIFT)) {
                 uint8_t saved_mods    = get_mods();
                 uint8_t saved_os_mods = get_oneshot_mods();
@@ -228,14 +223,14 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
     ),
     [LAYER_SYM] = LAYOUT_wrapper(
         // row 1
-        KC_1, KC_2, KC_3, KC_4, KC_5,
-        KC_6, KC_7, KC_8, KC_9, KC_0,
+        KC_NO, KC_NO, KC_NO, KC_NO, KC_NO,
+        KC_NO, KC_SCLN, KC_LBRC, KC_RBRC, KC_BSLS,
         // row 2
-        HRML(KC_PERC, KC_MINS, KC_EQL, KC_DQT), KC_COLN,
-        KC_SCLN, HRMR(KC_LPRN, KC_LCBR, KC_LBRC, KC_LT),
+        HRML(KC_1, KC_2, KC_3, KC_4), KC_5,
+        KC_6, HRMR(KC_7, KC_8, KC_9, KC_0),
         // row 3
-        KC_ASTR, KC_PIPE, KC_AMPR, KC_EXLM, KC_GRV,
-        KC_SLSH, KC_DLR, KC_HASH, LDQT, LSQT,
+        KC_NO, KC_MINS, KC_EQL, KC_GRV, KC_NO,
+        KC_NO, KC_QUOT, KC_COMM, KC_DOT, KC_SLSH,
         // thumbs
         KC_TRNS, KC_TRNS, KC_TRNS,
         KC_TRNS, KC_TRNS
@@ -285,21 +280,19 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 };
 
 const uint16_t PROGMEM combo_def_1_2[] = {KC_W, KC_F, COMBO_END};
-const uint16_t PROGMEM combo_sym_1_2[] = {KC_2, KC_3, COMBO_END};
 const uint16_t PROGMEM combo_def_11_12[] = {LALT_T(KC_R), LCTL_T(KC_S), COMBO_END};
-const uint16_t PROGMEM combo_sym_11_12[] = {LALT_T(KC_MINS), LCTL_T(KC_EQL), COMBO_END};
+const uint16_t PROGMEM combo_sym_11_12[] = {LALT_T(KC_2), LCTL_T(KC_3), COMBO_END};
 const uint16_t PROGMEM combo_def_21_22[] = {KC_X, KC_C, COMBO_END};
-const uint16_t PROGMEM combo_sym_21_22[] = {KC_PIPE, KC_AMPR, COMBO_END};
+const uint16_t PROGMEM combo_sym_21_22[] = {KC_MINS, KC_EQL, COMBO_END};
 const uint16_t PROGMEM combo_def_21_22_23[] = {KC_X, KC_C, KC_D, COMBO_END};
-const uint16_t PROGMEM combo_sym_21_22_23[] = {KC_PIPE, KC_AMPR, KC_EXLM, COMBO_END};
+const uint16_t PROGMEM combo_sym_21_22_23[] = {KC_MINS, KC_EQL, KC_GRV, COMBO_END};
 const uint16_t PROGMEM combo_def_7_8[] = {KC_U, KC_Y, COMBO_END};
-const uint16_t PROGMEM combo_sym_7_8[] = {KC_8, KC_9, COMBO_END};
+const uint16_t PROGMEM combo_sym_7_8[] = {KC_LBRC, KC_RBRC, COMBO_END};
 const uint16_t PROGMEM combo_def_17_18[] = {RCTL_T(KC_E), RALT_T(KC_I), COMBO_END};
-const uint16_t PROGMEM combo_sym_17_18[] = {RCTL_T(KC_LCBR), RALT_T(KC_LBRC), COMBO_END};
+const uint16_t PROGMEM combo_sym_17_18[] = {RCTL_T(KC_8), RALT_T(KC_9), COMBO_END};
 const uint16_t PROGMEM combo_def_27_28[] = {KC_COMM, KC_DOT, COMBO_END};
-const uint16_t PROGMEM combo_sym_27_28[] = {KC_HASH, LDQT, COMBO_END};
 const uint16_t PROGMEM combo_def_26_27_28[] = {KC_H, KC_COMM, KC_DOT, COMBO_END};
-const uint16_t PROGMEM combo_sym_26_27_28[] = {KC_DLR, KC_HASH, LDQT, COMBO_END};
+const uint16_t PROGMEM combo_sym_26_27_28[] = {KC_QUOT, KC_COMM, KC_DOT, COMBO_END};
 const uint16_t PROGMEM combo_def_0_1_2_3[] = {KC_Q, KC_W, KC_F, KC_P, COMBO_END};
 const uint16_t PROGMEM combo_def_6_7_8_9[] = {KC_L, KC_U, KC_Y, KC_MINS, COMBO_END};
 const uint16_t PROGMEM combo_def_20_21_22_23[] = {LT(LAYER_RAT, KC_Z), KC_X, KC_C, KC_D, COMBO_END};
@@ -307,23 +300,25 @@ const uint16_t PROGMEM combo_def_26_27_28_29[] = {KC_H, KC_COMM, KC_DOT, LT(LAYE
 
 const uint16_t PROGMEM combo_ampr[] = {KC_Q, KC_W, COMBO_END};
 const uint16_t PROGMEM combo_coln[] = {KC_F, KC_P, COMBO_END};
+const uint16_t PROGMEM combo_ldqt[] = {KC_P, KC_B, COMBO_END};
 const uint16_t PROGMEM combo_astr[] = {KC_J, KC_L, COMBO_END};
 const uint16_t PROGMEM combo_scln[] = {KC_L, KC_U, COMBO_END};
 const uint16_t PROGMEM combo_pipe[] = {KC_Y, KC_MINS, COMBO_END};
 const uint16_t PROGMEM combo_perc[] = {LSFT_T(KC_A), LALT_T(KC_R), COMBO_END};
 const uint16_t PROGMEM combo_dqt[] = {LCTL_T(KC_S), LGUI_T(KC_T), COMBO_END};
+const uint16_t PROGMEM combo_grv[] = {LGUI_T(KC_T), KC_G, COMBO_END};
 const uint16_t PROGMEM combo_lbrc[] = {KC_M, RGUI_T(KC_N), COMBO_END};
 const uint16_t PROGMEM combo_lprn[] = {RGUI_T(KC_N), RCTL_T(KC_E), COMBO_END};
 const uint16_t PROGMEM combo_lt[] = {RALT_T(KC_I), RSFT_T(KC_O), COMBO_END};
 const uint16_t PROGMEM combo_dlr[] = {LT(LAYER_RAT, KC_Z), KC_X, COMBO_END};
 const uint16_t PROGMEM combo_eql[] = {KC_C, KC_D, COMBO_END};
+const uint16_t PROGMEM combo_lsqt[] = {KC_D, KC_V, COMBO_END};
 const uint16_t PROGMEM combo_slsh[] = {KC_K, KC_H, COMBO_END};
 const uint16_t PROGMEM combo_lcbr[] = {KC_H, KC_COMM, COMBO_END};
 const uint16_t PROGMEM combo_hash[] = {KC_DOT, LT(LAYER_RAT, RSQT), COMBO_END};
 
 combo_t key_combos[] = {
     COMBO(combo_def_1_2, KC_ESC),
-    COMBO(combo_sym_1_2, KC_ESC),
     COMBO(combo_def_11_12, KC_TAB),
     COMBO(combo_sym_11_12, KC_TAB),
     COMBO(combo_def_21_22, CW_TOGG),
@@ -333,10 +328,9 @@ combo_t key_combos[] = {
     COMBO(combo_def_17_18, KC_BSPC),
     COMBO(combo_sym_17_18, KC_BSPC),
     COMBO(combo_def_27_28, KC_ENT),
-    COMBO(combo_sym_27_28, KC_ENT),
     COMBO(combo_def_20_21_22_23, G(KC_SPC)),
     COMBO(combo_def_26_27_28_29, KC_MUTE),
-    COMBO(combo_def_21_22_23, KC_GRV),
+    COMBO(combo_def_21_22_23, KC_SPC),
     COMBO(combo_sym_21_22_23, KC_SPC),
     COMBO(combo_def_26_27_28, KC_SPC),
     COMBO(combo_sym_26_27_28, KC_SPC),
@@ -344,40 +338,45 @@ combo_t key_combos[] = {
     COMBO(combo_def_6_7_8_9, TD(TD_SCRSHOT)),
     COMBO(combo_ampr, KC_AMPR),
     COMBO(combo_coln, KC_COLN),
+    COMBO(combo_ldqt, LDQT),
     COMBO(combo_astr, KC_ASTR),
     COMBO(combo_scln, KC_SCLN),
     COMBO(combo_pipe, KC_PIPE),
     COMBO(combo_perc, KC_PERC),
     COMBO(combo_dqt, KC_DQT),
+    COMBO(combo_grv, KC_GRV),
     COMBO(combo_lbrc, KC_LBRC),
     COMBO(combo_lprn, KC_LPRN),
     COMBO(combo_lt, KC_LT),
     COMBO(combo_dlr, KC_DLR),
     COMBO(combo_eql, KC_EQL),
+    COMBO(combo_lsqt, LSQT),
     COMBO(combo_slsh, KC_SLSH),
     COMBO(combo_lcbr, KC_LCBR),
     COMBO(combo_hash, KC_HASH),
 };
 
-const key_override_t ko_comm_ques = ko_make_basic(MOD_MASK_SHIFT, KC_COMM, KC_QUES);
-const key_override_t ko_dot_exlm = ko_make_basic(MOD_MASK_SHIFT, KC_DOT, KC_EXLM);
-const key_override_t ko_rsqt_ndsh = ko_make_basic(MOD_MASK_SHIFT, RSQT, NDSH);
-const key_override_t ko_perc_at = ko_make_basic(MOD_MASK_SHIFT, KC_PERC, KC_AT);
-const key_override_t ko_dqt_quot = ko_make_basic(MOD_MASK_SHIFT, KC_DQT, KC_QUOT);
-const key_override_t ko_coln_dot = ko_make_basic(MOD_MASK_SHIFT, KC_COLN, KC_DOT);
-const key_override_t ko_astr_circ = ko_make_basic(MOD_MASK_SHIFT, KC_ASTR, KC_CIRC);
-const key_override_t ko_exlm_ques = ko_make_basic(MOD_MASK_SHIFT, KC_EXLM, KC_QUES);
-const key_override_t ko_scln_comm = ko_make_basic(MOD_MASK_SHIFT, KC_SCLN, KC_COMM);
-const key_override_t ko_slsh_bsls = ko_make_basic(MOD_MASK_SHIFT, KC_SLSH, KC_BSLS);
-const key_override_t ko_lprn_rprn = ko_make_basic(MOD_MASK_SHIFT, KC_LPRN, KC_RPRN);
-const key_override_t ko_lcbr_rcbr = ko_make_basic(MOD_MASK_SHIFT, KC_LCBR, KC_RCBR);
-const key_override_t ko_lbrc_rbrc = ko_make_basic(MOD_MASK_SHIFT, KC_LBRC, KC_RBRC);
-const key_override_t ko_lt_gt = ko_make_basic(MOD_MASK_SHIFT, KC_LT, KC_GT);
-const key_override_t ko_ldqt_rdqt = ko_make_basic(MOD_MASK_SHIFT, LDQT, RDQT);
-const key_override_t ko_lsqt_rsqt = ko_make_basic(MOD_MASK_SHIFT, LSQT, RSQT);
+#define DEF_SHIFT_OVERRIDE(trigger, replacement) ko_make_with_layers(MOD_MASK_SHIFT, trigger, replacement, 1 << LAYER_DEF)
+
+key_override_t ko_comm_ques = DEF_SHIFT_OVERRIDE(KC_COMM, KC_QUES);
+key_override_t ko_dot_exlm = DEF_SHIFT_OVERRIDE(KC_DOT, KC_EXLM);
+key_override_t ko_rsqt_ndsh = DEF_SHIFT_OVERRIDE(RSQT, NDSH);
+key_override_t ko_perc_at = DEF_SHIFT_OVERRIDE(KC_PERC, KC_AT);
+key_override_t ko_dqt_quot = DEF_SHIFT_OVERRIDE(KC_DQT, KC_QUOT);
+key_override_t ko_coln_dot = DEF_SHIFT_OVERRIDE(KC_COLN, KC_DOT);
+key_override_t ko_astr_circ = DEF_SHIFT_OVERRIDE(KC_ASTR, KC_CIRC);
+key_override_t ko_exlm_ques = DEF_SHIFT_OVERRIDE(KC_EXLM, KC_QUES);
+key_override_t ko_scln_comm = DEF_SHIFT_OVERRIDE(KC_SCLN, KC_COMM);
+key_override_t ko_slsh_bsls = DEF_SHIFT_OVERRIDE(KC_SLSH, KC_BSLS);
+key_override_t ko_lprn_rprn = DEF_SHIFT_OVERRIDE(KC_LPRN, KC_RPRN);
+key_override_t ko_lcbr_rcbr = DEF_SHIFT_OVERRIDE(KC_LCBR, KC_RCBR);
+key_override_t ko_lbrc_rbrc = DEF_SHIFT_OVERRIDE(KC_LBRC, KC_RBRC);
+key_override_t ko_lt_gt = DEF_SHIFT_OVERRIDE(KC_LT, KC_GT);
+key_override_t ko_ldqt_rdqt = DEF_SHIFT_OVERRIDE(LDQT, RDQT);
+key_override_t ko_lsqt_rsqt = DEF_SHIFT_OVERRIDE(LSQT, RSQT);
 
 // This globally defines all key overrides to be used
-const key_override_t *key_overrides[] = {
+key_override_t *key_overrides[] = {
     &ko_comm_ques,
     &ko_dot_exlm,
     &ko_rsqt_ndsh,
@@ -398,7 +397,18 @@ const key_override_t *key_overrides[] = {
 
 // clang-format on
 
-static const key_override_t *autoshift_override(uint16_t keycode) {
+static void update_shift_override_layers(bool combo_event) {
+    // Combo events have no cached source layer.
+    for (uint8_t i = 0; i < ARRAY_SIZE(key_overrides); ++i) {
+        key_overrides[i]->layers = combo_event ? ~(layer_state_t)0 : 1UL << LAYER_DEF;
+    }
+}
+
+static const key_override_t *autoshift_override(uint16_t keycode, keyrecord_t *record) {
+    uint8_t layer = IS_COMBOEVENT(record->event) ? LAYER_DEF : read_source_layers_cache(record->event.key);
+    if (layer != LAYER_DEF) {
+        return NULL;
+    }
     for (uint8_t i = 0; i < ARRAY_SIZE(key_overrides); ++i) {
         if (key_overrides[i]->trigger == keycode) {
             return key_overrides[i];

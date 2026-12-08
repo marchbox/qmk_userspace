@@ -35,20 +35,24 @@ class SymbolTests(unittest.TestCase):
 #define LAYOUT(...) {{__VA_ARGS__}}
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 #define MOD_BIT(k) (1U << ((k) - KC_LCTL))
+#define IS_COMBOEVENT(e) ((e).combo)
 #define COMBO_END 0
 #define COMBO(keys, output) {.input = keys, .keycode = output}
 typedef struct {
-    struct { bool pressed; uint16_t time; } event;
+    struct { bool pressed, combo; uint16_t time; uint8_t key; } event;
     struct { uint8_t count; bool interrupted; } tap;
 } keyrecord_t;
 typedef typeof(((keyrecord_t *)0)->event) keyevent_t;
 typedef struct { const uint16_t *input; uint16_t keycode; } combo_t;
-typedef struct { uint16_t trigger, replacement; } key_override_t;
-#define ko_make_basic(mods, key, value) { .trigger = key, .replacement = value }
+typedef uint32_t layer_state_t;
+typedef struct { uint16_t trigger, replacement; layer_state_t layers; } key_override_t;
+#define ko_make_with_layers(mods, key, value, mask) { .trigger = key, .replacement = value, .layers = mask }
 enum { DRGSCRL = QK_USER + 10 };
 static uint8_t mods, weak_mods, oneshot_mods;
 static uint16_t output, released;
 static uint16_t now;
+static uint8_t cached_layer;
+static uint8_t read_source_layers_cache(uint8_t key) { return cached_layer; }
 static uint8_t get_mods(void) { return mods; }
 static uint8_t get_oneshot_mods(void) { return oneshot_mods; }
 static void del_mods(uint8_t value) { mods &= ~value; }
@@ -115,7 +119,7 @@ static void check_symbol(uint16_t keycode, uint16_t plain, uint16_t shifted) {
     autoshift_release_user(keycode, false, &record);
     assert(released == plain);
     autoshift_press_user(keycode, true, &record);
-    const key_override_t *override = autoshift_override(plain);
+    const key_override_t *override = autoshift_override(plain, &record);
     if (override) {
         assert(output == shifted && !(weak_mods & MOD_MASK_SHIFT));
     } else {
@@ -176,7 +180,7 @@ static void check_timed_symbol(uint16_t keycode, uint16_t plain, uint16_t shifte
         record.event.pressed = false;
         assert(process_record_user(keycode, &record));
         assert(!process_auto_shift(keycode, &record));
-        const key_override_t *override = autoshift_override(plain);
+        const key_override_t *override = autoshift_override(plain, &record);
         assert(output == (shift && override ? shifted : plain));
         assert(released == output && !(weak_mods & MOD_MASK_SHIFT));
     }
@@ -190,42 +194,93 @@ static void check_timed_symbol(uint16_t keycode, uint16_t plain, uint16_t shifte
 }
 int main(void) {
     const uint8_t positions[][2] = {
-        {0, 1}, {2, 3}, {5, 6}, {6, 7}, {8, 9}, {10, 11}, {12, 13},
-        {15, 16}, {16, 17}, {18, 19}, {20, 21}, {22, 23}, {25, 26}, {26, 27}, {28, 29}
+        {0, 1}, {2, 3}, {3, 4}, {5, 6}, {6, 7}, {8, 9}, {10, 11}, {12, 13},
+        {13, 14}, {15, 16}, {16, 17}, {18, 19}, {20, 21}, {22, 23}, {23, 24},
+        {25, 26}, {26, 27}, {28, 29}
     };
     const uint16_t symbols[] = {
-        KC_AMPR, KC_COLN, KC_ASTR, KC_SCLN, KC_PIPE, KC_PERC, KC_DQT,
-        KC_LBRC, KC_LPRN, KC_LT, KC_DLR, KC_EQL, KC_SLSH, KC_LCBR, KC_HASH
+        KC_AMPR, KC_COLN, LDQT, KC_ASTR, KC_SCLN, KC_PIPE, KC_PERC, KC_DQT,
+        KC_GRV, KC_LBRC, KC_LPRN, KC_LT, KC_DLR, KC_EQL, LSQT, KC_SLSH, KC_LCBR, KC_HASH
     };
     const uint16_t shifted[] = {
-        KC_AMPR, KC_DOT, KC_CIRC, KC_COMM, KC_PIPE, KC_AT, KC_QUOT,
-        KC_RBRC, KC_RPRN, KC_GT, KC_DLR, KC_PLUS, KC_BSLS, KC_RCBR, KC_HASH
+        KC_AMPR, KC_DOT, RDQT, KC_CIRC, KC_COMM, KC_PIPE, KC_AT, KC_QUOT,
+        KC_TILD, KC_RBRC, KC_RPRN, KC_GT, KC_DLR, KC_PLUS, RSQT, KC_BSLS, KC_RCBR, KC_HASH
     };
     for (size_t i = 0; i < ARRAY_SIZE(symbols); ++i) {
         check_combo(LAYER_DEF, positions[i][0], positions[i][1], symbols[i]);
         check_symbol(symbols[i], symbols[i], shifted[i]);
         check_timed_symbol(symbols[i], symbols[i], shifted[i]);
     }
-    const uint8_t sym_positions[] = {10, 11, 12, 13, 16, 17, 18, 19, 28, 29};
-    const uint16_t sym_plain[] = {
-        KC_PERC, KC_MINS, KC_EQL, KC_DQT, KC_LPRN, KC_LCBR, KC_LBRC, KC_LT, LDQT, LSQT
+    const uint16_t sym_keys[] = {
+        KC_NO, KC_NO, KC_NO, KC_NO, KC_NO,
+        KC_NO, KC_SCLN, KC_LBRC, KC_RBRC, KC_BSLS,
+        LSFT_T(KC_1), LALT_T(KC_2), LCTL_T(KC_3), LGUI_T(KC_4), KC_5,
+        KC_6, RGUI_T(KC_7), RCTL_T(KC_8), RALT_T(KC_9), RSFT_T(KC_0),
+        KC_NO, KC_MINS, KC_EQL, KC_GRV, KC_NO,
+        KC_NO, KC_QUOT, KC_COMM, KC_DOT, KC_SLSH
     };
-    const uint16_t sym_shifted[] = {
-        KC_AT, KC_UNDS, KC_PLUS, KC_QUOT, KC_RPRN, KC_RCBR, KC_RBRC, KC_GT, RDQT, RSQT
-    };
-    for (size_t i = 0; i < ARRAY_SIZE(sym_positions); ++i) {
-        check_symbol(keymaps[LAYER_SYM][0][sym_positions[i]], sym_plain[i], sym_shifted[i]);
-        check_timed_symbol(keymaps[LAYER_SYM][0][sym_positions[i]], sym_plain[i], sym_shifted[i]);
+    cached_layer = LAYER_SYM;
+    for (size_t i = 0; i < ARRAY_SIZE(sym_keys); ++i) {
+        uint16_t keycode = keymaps[LAYER_SYM][0][i];
+        assert(keycode == sym_keys[i]);
+        if (keycode == KC_NO) continue;
+        uint16_t plain = autoshift_tap_keycode(keycode);
+        keyrecord_t record = {0};
+        assert(!autoshift_override(plain, &record));
+        check_symbol(keycode, plain, LSFT(plain));
+        check_timed_symbol(keycode, plain, LSFT(plain));
     }
+    // Combo outputs retain default-layer overrides despite their synthetic key position.
+    keyrecord_t combo_record = {.event = {.combo = true}};
+    assert(autoshift_override(KC_SCLN, &combo_record)->replacement == KC_COMM);
+    for (size_t i = 0; i < ARRAY_SIZE(key_overrides); ++i) {
+        assert(process_record_user(KC_SCLN, &combo_record));
+        const key_override_t *override = key_overrides[i];
+        assert(override->layers & (1UL << cached_layer));
+        combo_record.event.combo = false;
+        assert(process_record_user(KC_SCLN, &combo_record));
+        assert(key_overrides[i]->layers == (1UL << LAYER_DEF));
+        combo_record.event.combo = true;
+    }
+    cached_layer = LAYER_DEF;
     check_symbol(LT(LAYER_RAT, RSQT), RSQT, NDSH);
     check_symbol(LSFT_T(KC_A), KC_A, LSFT(KC_A));
     check_symbol(RALT_T(KC_I), KC_I, LSFT(KC_I));
     check_timed_symbol(LSFT_T(KC_A), KC_A, LSFT(KC_A));
     check_timed_symbol(RALT_T(KC_I), KC_I, LSFT(KC_I));
+    check_combo(LAYER_DEF, 1, 2, KC_ESC);
+    check_combo(LAYER_DEF, 7, 8, KC_DEL);
+    check_combo(LAYER_DEF, 11, 12, KC_TAB);
+    check_combo(LAYER_DEF, 17, 18, KC_BSPC);
+    check_combo(LAYER_DEF, 27, 28, KC_ENT);
+    check_combo(LAYER_DEF, 21, 22, CW_TOGG);
+    check_combo(LAYER_SYM, 7, 8, KC_DEL);
     check_combo(LAYER_SYM, 11, 12, KC_TAB);
     check_combo(LAYER_SYM, 21, 22, CW_TOGG);
     check_combo(LAYER_SYM, 17, 18, KC_BSPC);
     check_combo(LAYER_SYM, 27, 28, KC_ENT);
+    const struct { uint8_t positions[4], count; uint16_t output; } chords[] = {
+        {{21, 22, 23}, 3, KC_SPC},
+        {{26, 27, 28}, 3, KC_SPC},
+        {{0, 1, 2, 3}, 4, NO_CHEESE},
+        {{6, 7, 8, 9}, 4, TD(TD_SCRSHOT)},
+        {{20, 21, 22, 23}, 4, G(KC_SPC)},
+        {{26, 27, 28, 29}, 4, KC_MUTE}
+    };
+    for (size_t i = 0; i < ARRAY_SIZE(chords); ++i) {
+        size_t matches = 0;
+        for (size_t j = 0; j < ARRAY_SIZE(key_combos); ++j) {
+            const combo_t *combo = &key_combos[j];
+            size_t k = 0;
+            while (k < chords[i].count &&
+                   combo->input[k] == keymaps[LAYER_DEF][0][chords[i].positions[k]]) ++k;
+            if (k == chords[i].count && combo->input[k] == COMBO_END) {
+                assert(combo->keycode == chords[i].output);
+                ++matches;
+            }
+        }
+        assert(matches == 1);
+    }
     for (size_t i = 0; i < ARRAY_SIZE(key_combos); ++i)
         for (size_t j = 0; key_combos[i].input[j] != COMBO_END; ++j) {
             bool present = false;
@@ -242,6 +297,13 @@ int main(void) {
     assert(keymaps[LAYER_RAT][0][26] == MS_BTN1);
     assert(keymaps[LAYER_RAT][0][27] == MS_BTN2);
     assert(keymaps[LAYER_RAT][0][28] == DRGSCRL);
+    const uint16_t thumbs[] = {
+        DRGSCRL, LT(LAYER_SYM, KC_SPC), OS_LSFT, OS_RCTL, LT(LAYER_NAV, KC_BSPC)
+    };
+    for (size_t i = 0; i < ARRAY_SIZE(thumbs); ++i) {
+        assert(keymaps[LAYER_DEF][0][30 + i] == thumbs[i]);
+        assert(keymaps[LAYER_SYM][0][30 + i] == KC_TRNS);
+    }
 }
 """
         with tempfile.TemporaryDirectory() as directory:
